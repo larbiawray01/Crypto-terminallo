@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ChevronDown, Flame, TrendingUp, Brain, Activity, BarChart3, Building2, Bitcoin } from "lucide-react";
+import { ChevronDown, Flame, TrendingUp, Brain, Activity, BarChart3, Building2, Bitcoin, Wifi, WifiOff, Menu, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { OrderBook } from "@/components/terminal/OrderBook";
 import { DomLadder } from "@/components/terminal/DomLadder";
 import { VolumeProfile } from "@/components/terminal/VolumeProfile";
@@ -9,6 +10,8 @@ import { ETFFlowTable } from "@/components/terminal/ETFFlowTable";
 import { LiquidationLevels } from "@/components/terminal/LiquidationLevels";
 import { LiquidationHeatmap } from "@/components/terminal/LiquidationHeatmap";
 import { PriceChart } from "@/components/terminal/PriceChart";
+import { LoadingScreen } from "@/components/terminal/LoadingScreen";
+import { useBinanceWebSocket } from "@/hooks/useBinanceWebSocket";
 
 interface MenuItem {
   label: string;
@@ -123,49 +126,113 @@ function SidebarCategory({ category, defaultOpen = false }: { category: MenuCate
 }
 
 export default function Terminal() {
+  const [isLoading, setIsLoading] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  
+  const { 
+    currentPrice, 
+    priceChange24h, 
+    orderBook, 
+    klines, 
+    isConnected,
+    lastTrade,
+    hasInitialData
+  } = useBinanceWebSocket();
+
+  useEffect(() => {
+    if (hasInitialData) {
+      setIsLoading(false);
+    }
+  }, [hasInitialData]);
+
+  const displayPrice = currentPrice > 0 ? currentPrice : 97475.00;
+  const displayChange = currentPrice > 0 ? priceChange24h : 2.34;
+
   return (
-    <div className="h-screen flex bg-background" data-testid="page-terminal">
-      <aside className="w-64 border-r border-border bg-sidebar flex flex-col">
-        <div className="p-4 border-b border-border flex items-center gap-2">
-          <Bitcoin className="w-6 h-6 text-[hsl(var(--terminal-green))]" />
-          <h1 className="text-lg font-bold">CryptoTerminal</h1>
-        </div>
-        
-        <ScrollArea className="flex-1 terminal-scroll">
-          <div className="p-2 space-y-1">
-            {menuCategories.map((category, i) => (
-              <SidebarCategory 
-                key={i} 
-                category={category} 
-                defaultOpen={i === 0}
-              />
-            ))}
-          </div>
-        </ScrollArea>
-        
-        <div className="p-3 border-t border-border">
-          <div className="text-xs text-muted-foreground space-y-1">
-            <div className="flex justify-between gap-2">
-              <span>BTC Price:</span>
-              <span className="font-mono text-[hsl(var(--terminal-green))]">$97,475.00</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span>24h Change:</span>
-              <span className="font-mono text-[hsl(var(--terminal-green))]">+2.34%</span>
-            </div>
-          </div>
-        </div>
-      </aside>
+    <>
+      <LoadingScreen isLoading={isLoading} />
       
-      <main className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-12 border-b border-border px-4 flex items-center justify-between gap-4 bg-card">
-          <div className="flex items-center gap-4">
-            <span className="text-sm text-muted-foreground">Dashboard</span>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="w-2 h-2 rounded-full bg-[hsl(var(--terminal-green))] animate-pulse" />
-              <span className="text-muted-foreground">Live Data</span>
+      <div className="h-screen flex bg-background" data-testid="page-terminal">
+        <div 
+          className={`fixed inset-0 bg-black/50 z-40 lg:hidden transition-opacity ${sidebarOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+          onClick={() => setSidebarOpen(false)}
+        />
+        
+        <aside className={`fixed lg:relative w-64 h-full border-r border-border bg-sidebar flex flex-col z-50 transition-transform lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+          <div className="p-4 border-b border-border flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Bitcoin className="w-6 h-6 text-[hsl(var(--terminal-green))]" />
+              <h1 className="text-lg font-bold">CryptoTerminal</h1>
+            </div>
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              className="lg:hidden"
+              onClick={() => setSidebarOpen(false)}
+              data-testid="button-close-sidebar"
+            >
+              <X className="w-4 h-4" />
+            </Button>
+          </div>
+          
+          <ScrollArea className="flex-1 terminal-scroll">
+            <div className="p-2 space-y-1">
+              {menuCategories.map((category, i) => (
+                <SidebarCategory 
+                  key={i} 
+                  category={category} 
+                  defaultOpen={i === 0}
+                />
+              ))}
+            </div>
+          </ScrollArea>
+          
+          <div className="p-3 border-t border-border">
+            <div className="text-xs text-muted-foreground space-y-1">
+              <div className="flex justify-between gap-2">
+                <span>BTC Price:</span>
+                <span className={`font-mono ${displayChange >= 0 ? 'text-[hsl(var(--terminal-green))]' : 'text-[hsl(var(--terminal-red))]'}`} data-testid="text-sidebar-price">
+                  ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>24h Change:</span>
+                <span className={`font-mono ${displayChange >= 0 ? 'text-[hsl(var(--terminal-green))]' : 'text-[hsl(var(--terminal-red))]'}`} data-testid="text-sidebar-change">
+                  {displayChange >= 0 ? '+' : ''}{displayChange.toFixed(2)}%
+                </span>
+              </div>
             </div>
           </div>
+        </aside>
+      
+        <main className="flex-1 flex flex-col overflow-hidden lg:ml-0">
+          <header className="h-12 border-b border-border px-4 flex items-center justify-between gap-4 bg-card">
+            <div className="flex items-center gap-4">
+              <Button 
+                size="icon" 
+                variant="ghost" 
+                className="lg:hidden"
+                onClick={() => setSidebarOpen(true)}
+                data-testid="button-open-sidebar"
+              >
+                <Menu className="w-4 h-4" />
+              </Button>
+              <span className="text-sm text-muted-foreground hidden sm:inline">Dashboard</span>
+              <div className="flex items-center gap-2 text-xs" data-testid="status-connection">
+                {isConnected ? (
+                  <>
+                    <Wifi className="w-3 h-3 text-[hsl(var(--terminal-green))]" />
+                    <span className="w-2 h-2 rounded-full bg-[hsl(var(--terminal-green))] animate-pulse" />
+                    <span className="text-muted-foreground">Live</span>
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="w-3 h-3 text-[hsl(var(--terminal-red))]" />
+                    <span className="text-muted-foreground">Connecting...</span>
+                  </>
+                )}
+              </div>
+            </div>
           <div className="flex items-center gap-3 text-xs font-mono">
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground">BTC Dominance:</span>
@@ -187,15 +254,15 @@ export default function Terminal() {
         <div className="flex-1 p-3 overflow-auto terminal-scroll">
           <div className="grid grid-cols-12 gap-3 h-full min-h-[800px]">
             <div className="col-span-8 row-span-2 min-h-[400px]">
-              <PriceChart />
+              <PriceChart liveKlines={klines} currentPrice={displayPrice} />
             </div>
             
             <div className="col-span-2 row-span-2 min-h-[400px]">
-              <OrderBook />
+              <OrderBook liveData={orderBook} currentPrice={displayPrice} />
             </div>
             
             <div className="col-span-2 row-span-2 min-h-[400px]">
-              <DomLadder />
+              <DomLadder liveData={orderBook} />
             </div>
             
             <div className="col-span-4 min-h-[300px]">
@@ -243,7 +310,8 @@ export default function Terminal() {
             </div>
           </div>
         </div>
-      </main>
-    </div>
+        </main>
+      </div>
+    </>
   );
 }

@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import type { OrderBookData } from "@/hooks/useBinanceWebSocket";
 
 interface DomLevel {
   price: number;
@@ -6,20 +8,53 @@ interface DomLevel {
   askSize: number;
 }
 
-const currentPrice = 97475.00;
+interface DomLadderProps {
+  liveData?: OrderBookData;
+}
 
-const mockLevels: DomLevel[] = Array.from({ length: 25 }, (_, i) => {
-  const price = currentPrice + (12 - i) * 25;
-  return {
-    price,
-    bidSize: price <= currentPrice ? Math.random() * 10 + 0.5 : 0,
-    askSize: price > currentPrice ? Math.random() * 10 + 0.5 : 0,
-  };
-});
+export function DomLadder({ liveData }: DomLadderProps) {
+  const levels = useMemo(() => {
+    const hasLiveData = liveData && liveData.bids.length > 0 && liveData.asks.length > 0;
+    
+    if (hasLiveData) {
+      const midPrice = (liveData.bids[0].price + liveData.asks[0].price) / 2;
+      const priceStep = 10;
+      const numLevels = 25;
+      
+      const result: DomLevel[] = [];
+      
+      for (let i = 0; i < numLevels; i++) {
+        const price = midPrice + (Math.floor(numLevels / 2) - i) * priceStep;
+        
+        const bid = liveData.bids.find(b => Math.abs(b.price - price) < priceStep / 2);
+        const ask = liveData.asks.find(a => Math.abs(a.price - price) < priceStep / 2);
+        
+        result.push({
+          price: Math.round(price * 100) / 100,
+          bidSize: bid ? bid.size : 0,
+          askSize: ask ? ask.size : 0,
+        });
+      }
+      
+      return result;
+    }
+    
+    const currentPrice = 97475.00;
+    return Array.from({ length: 25 }, (_, i) => {
+      const price = currentPrice + (12 - i) * 25;
+      return {
+        price,
+        bidSize: price <= currentPrice ? Math.random() * 10 + 0.5 : 0,
+        askSize: price > currentPrice ? Math.random() * 10 + 0.5 : 0,
+      };
+    });
+  }, [liveData]);
 
-const maxSize = Math.max(...mockLevels.map(l => Math.max(l.bidSize, l.askSize)));
+  const maxSize = Math.max(...levels.map(l => Math.max(l.bidSize, l.askSize)), 0.1);
+  const currentPrice = liveData && liveData.bids.length > 0 && liveData.asks.length > 0
+    ? (liveData.bids[0].price + liveData.asks[0].price) / 2
+    : 97475.00;
 
-export function DomLadder() {
   return (
     <div className="terminal-panel h-full flex flex-col" data-testid="panel-dom-ladder">
       <div className="terminal-panel-header">
@@ -35,8 +70,8 @@ export function DomLadder() {
       
       <ScrollArea className="flex-1 terminal-scroll">
         <div className="flex flex-col">
-          {mockLevels.map((level, i) => {
-            const isCurrentPrice = Math.abs(level.price - currentPrice) < 12.5;
+          {levels.map((level, i) => {
+            const isCurrentPrice = Math.abs(level.price - currentPrice) < 15;
             return (
               <div
                 key={i}

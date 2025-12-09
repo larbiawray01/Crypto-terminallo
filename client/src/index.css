@@ -343,4 +343,41 @@
   .glow-red {
     box-shadow: 0 0 20px hsl(var(--terminal-red) / 0.3);
   }
+  
+  /* Loading animation */
+  @keyframes loading-bar {
+    0% {
+      width: 0%;
+      transform: translateX(0);
+    }
+    50% {
+      width: 60%;
+    }
+    100% {
+      width: 100%;
+    }
+  }
+  
+  .animate-loading-bar {
+    animation: loading-bar 1.5s ease-in-out infinite;
+  }
+  
+  /* Responsive grid adjustments */
+  @media (max-width: 1280px) {
+    .terminal-responsive-grid {
+      grid-template-columns: repeat(6, 1fr);
+    }
+  }
+  
+  @media (max-width: 1024px) {
+    .terminal-responsive-grid {
+      grid-template-columns: repeat(4, 1fr);
+    }
+  }
+  
+  @media (max-width: 768px) {
+    .terminal-responsive-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
 }

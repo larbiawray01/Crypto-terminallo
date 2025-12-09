@@ -1,4 +1,5 @@
 import { ScrollArea } from "@/components/ui/scroll-area";
+import type { OrderBookData } from "@/hooks/useBinanceWebSocket";
 
 interface OrderBookEntry {
   price: number;
@@ -28,17 +29,32 @@ const mockBids: OrderBookEntry[] = [
   { price: 97100.00, size: 6.30, total: 614000 },
 ];
 
-const maxTotal = Math.max(
-  ...mockAsks.map(a => a.total),
-  ...mockBids.map(b => b.total)
-);
+interface OrderBookProps {
+  liveData?: OrderBookData;
+  currentPrice?: number;
+}
 
-export function OrderBook() {
+export function OrderBook({ liveData, currentPrice = 97475.00 }: OrderBookProps) {
+  const hasLiveData = liveData && liveData.asks.length > 0 && liveData.bids.length > 0;
+  
+  const asks = hasLiveData ? liveData.asks.slice(0, 8).reverse() : mockAsks;
+  const bids = hasLiveData ? liveData.bids.slice(0, 8) : mockBids;
+  
+  const maxTotal = Math.max(
+    ...asks.map(a => a.total),
+    ...bids.map(b => b.total)
+  );
+
+  const spread = asks.length > 0 && bids.length > 0 
+    ? asks[asks.length - 1].price - bids[0].price 
+    : 25;
+  const spreadPercent = (spread / currentPrice) * 100;
+
   return (
     <div className="terminal-panel h-full flex flex-col" data-testid="panel-orderbook">
       <div className="terminal-panel-header">
         <span>Order Book</span>
-        <span className="text-xs">BTC/USD</span>
+        <span className="text-xs">BTC/USDT</span>
       </div>
       
       <div className="grid grid-cols-3 px-2 py-1 text-[10px] text-muted-foreground border-b border-border">
@@ -49,7 +65,7 @@ export function OrderBook() {
       
       <ScrollArea className="flex-1 terminal-scroll">
         <div className="flex flex-col">
-          {mockAsks.map((entry, i) => (
+          {asks.map((entry, i) => (
             <div
               key={`ask-${i}`}
               className="orderbook-row relative"
@@ -69,12 +85,14 @@ export function OrderBook() {
           
           <div className="px-2 py-2 bg-muted/30 border-y border-border text-center">
             <span className="text-lg font-bold price-bid" data-testid="text-spread-price">
-              $97,475.00
+              ${currentPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
-            <span className="text-[10px] text-muted-foreground ml-2">Spread: $25.00 (0.03%)</span>
+            <span className="text-[10px] text-muted-foreground ml-2">
+              Spread: ${spread.toFixed(2)} ({spreadPercent.toFixed(3)}%)
+            </span>
           </div>
           
-          {mockBids.map((entry, i) => (
+          {bids.map((entry, i) => (
             <div
               key={`bid-${i}`}
               className="orderbook-row relative"

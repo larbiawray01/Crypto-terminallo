@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { Button } from "@/components/ui/button";
+import type { KlineData } from "@/hooks/useBinanceWebSocket";
 
 interface CandleData {
   time: string;
@@ -94,17 +95,35 @@ function Candle({ x, y, width, open, high, low, close, scaleY }: CandleProps) {
   );
 }
 
-export function PriceChart() {
-  const [selectedTimeframe, setSelectedTimeframe] = useState("1H");
+interface PriceChartProps {
+  liveKlines?: KlineData[];
+  currentPrice?: number;
+}
+
+export function PriceChart({ liveKlines, currentPrice: livePriceOverride }: PriceChartProps) {
+  const [selectedTimeframe, setSelectedTimeframe] = useState("1m");
   
   const data = useMemo(() => {
+    if (liveKlines && liveKlines.length > 5 && selectedTimeframe === "1m") {
+      return liveKlines.map((k, i) => ({
+        time: `${i + 1}`,
+        open: k.open,
+        high: k.high,
+        low: k.low,
+        close: k.close,
+        volume: k.volume,
+      }));
+    }
+    
     const config = timeframeConfig[selectedTimeframe];
     return generateMockData(config.count, config.volatility);
-  }, [selectedTimeframe]);
+  }, [selectedTimeframe, liveKlines]);
   
-  const currentPrice = data[data.length - 1]?.close || 0;
+  const currentPrice = livePriceOverride && livePriceOverride > 0 
+    ? livePriceOverride 
+    : (data[data.length - 1]?.close || 0);
   const priceChange = currentPrice - data[0]?.open;
-  const priceChangePercent = (priceChange / data[0]?.open) * 100;
+  const priceChangePercent = data[0]?.open ? (priceChange / data[0]?.open) * 100 : 0;
   
   const chartPadding = { top: 20, right: 60, bottom: 30, left: 10 };
   const volumeHeight = 60;
@@ -119,11 +138,11 @@ export function PriceChart() {
     <div className="terminal-panel h-full flex flex-col" data-testid="panel-price-chart">
       <div className="terminal-panel-header">
         <div className="flex items-center gap-3 flex-wrap">
-          <span className="font-bold">BTC/USD</span>
-          <span className={`text-lg font-bold ${priceChange >= 0 ? 'price-positive' : 'price-negative'}`}>
-            ${currentPrice.toFixed(2)}
+          <span className="font-bold">BTC/USDT</span>
+          <span className={`text-lg font-bold ${priceChange >= 0 ? 'price-positive' : 'price-negative'}`} data-testid="text-chart-price">
+            ${currentPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </span>
-          <span className={`text-xs ${priceChange >= 0 ? 'price-positive' : 'price-negative'}`}>
+          <span className={`text-xs ${priceChange >= 0 ? 'price-positive' : 'price-negative'}`} data-testid="text-chart-change">
             {priceChange >= 0 ? '+' : ''}{priceChange.toFixed(2)} ({priceChangePercent.toFixed(2)}%)
           </span>
         </div>
