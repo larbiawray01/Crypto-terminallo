@@ -6,11 +6,98 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // Market Data Routes
+  app.get("/api/market", async (req, res) => {
+    try {
+      const marketData = await storage.getAllMarketData();
+      res.json(marketData);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch market data" });
+    }
+  });
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.get("/api/market/:symbol", async (req, res) => {
+    try {
+      const { symbol } = req.params;
+      const data = await storage.getMarketData(symbol.toUpperCase());
+      if (!data) {
+        res.status(404).json({ error: "Market data not found" });
+        return;
+      }
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch market data" });
+    }
+  });
+
+  // Watchlist Routes
+  app.get("/api/watchlist/:userId", async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const watchlist = await storage.getWatchlist(userId);
+      res.json(watchlist);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch watchlist" });
+    }
+  });
+
+  app.post("/api/watchlist/:userId", async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const { symbol, name } = req.body;
+      const item = await storage.addToWatchlist(userId, symbol, name);
+      res.status(201).json(item);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to add to watchlist" });
+    }
+  });
+
+  app.delete("/api/watchlist/:itemId", async (req, res) => {
+    try {
+      const { itemId } = req.params;
+      await storage.removeFromWatchlist(itemId);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to remove from watchlist" });
+    }
+  });
+
+  // Price Alert Routes
+  app.get("/api/alerts/:userId", async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const alerts = await storage.getPriceAlerts(userId);
+      res.json(alerts);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch alerts" });
+    }
+  });
+
+  app.post("/api/alerts/:userId", async (req, res) => {
+    try {
+      const { userId } = req.params;
+      const { symbol, condition, targetPrice } = req.body;
+      const alert = await storage.createPriceAlert(
+        userId,
+        symbol,
+        condition,
+        targetPrice
+      );
+      res.status(201).json(alert);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create alert" });
+    }
+  });
+
+  app.delete("/api/alerts/:alertId", async (req, res) => {
+    try {
+      const { alertId } = req.params;
+      await storage.deletePriceAlert(alertId);
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete alert" });
+    }
+  });
 
   return httpServer;
 }
