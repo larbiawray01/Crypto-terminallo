@@ -96,7 +96,6 @@ interface Binance24hrTicker {
 }
 
 const BINANCE_WS_URL = "wss://stream.binance.com:9443/ws";
-const BINANCE_REST_URL = "https://api.binance.com/api/v3";
 
 export function useBinanceWebSocket() {
   const [currentPrice, setCurrentPrice] = useState<number>(0);
@@ -113,69 +112,21 @@ export function useBinanceWebSocket() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snapshotLastUpdateIdRef = useRef<number>(0);
   const depthBufferRef = useRef<BinanceDepthEvent[]>([]);
-  const orderBookRef = useRef<{ bids: Map<number, number>; asks: Map<number, number> }>({
+  const orderBookMapRef = useRef<{ bids: Map<number, number>; asks: Map<number, number> }>({
     bids: new Map(),
     asks: new Map(),
   });
 
-  const fetchInitialData = useCallback(async () => {
-    try {
-      const [depthRes, tickerRes] = await Promise.all([
-        fetch(`${BINANCE_REST_URL}/depth?symbol=BTCUSDT&limit=20`),
-        fetch(`${BINANCE_REST_URL}/ticker/24hr?symbol=BTCUSDT`),
-      ]);
-
-      if (!depthRes.ok || !tickerRes.ok) {
-        throw new Error("Failed to fetch initial data");
-      }
-
-      const depthData: BinanceDepthSnapshot = await depthRes.json();
-      const tickerData: Binance24hrTicker = await tickerRes.json();
-
-      snapshotLastUpdateIdRef.current = depthData.lastUpdateId;
-      
-      orderBookRef.current.bids.clear();
-      orderBookRef.current.asks.clear();
-      
-      depthData.bids.forEach(([price, size]) => {
-        orderBookRef.current.bids.set(parseFloat(price), parseFloat(size));
-      });
-      
-      depthData.asks.forEach(([price, size]) => {
-        orderBookRef.current.asks.set(parseFloat(price), parseFloat(size));
-      });
-
-      updateOrderBookState();
-
-      const lastPrice = parseFloat(tickerData.lastPrice);
-      const priceChangePercent = parseFloat(tickerData.priceChangePercent);
-      
-      setCurrentPrice(lastPrice);
-      setPriceChange24h(priceChangePercent);
-      setHasInitialData(true);
-
-      depthBufferRef.current.forEach((event) => {
-        if (event.u > snapshotLastUpdateIdRef.current) {
-          applyDepthUpdate(event);
-        }
-      });
-      depthBufferRef.current = [];
-    } catch (err) {
-      console.error("Failed to fetch initial data:", err);
-      setConnectionError("Failed to fetch market data");
-    }
-  }, []);
-
   const updateOrderBookState = useCallback(() => {
-    const sortedBids = Array.from(orderBookRef.current.bids.entries())
+    const sortedBids = Array.from(orderBookMapRef.current.bids.entries())
       .filter(([, size]) => size > 0)
       .sort((a, b) => b[0] - a[0])
       .slice(0, 15);
 
-    const sortedAsks = Array.from(orderBookRef.current.asks.entries())
+    const sortedAsks = Array.from(orderBookMapRef.current.asks.entries())
       .filter(([, size]) => size > 0)
       .sort((a, b) => a[0] - b[0])
       .slice(0, 15);
@@ -204,9 +155,9 @@ export function useBinanceWebSocket() {
       const p = parseFloat(price);
       const s = parseFloat(size);
       if (s === 0) {
-        orderBookRef.current.bids.delete(p);
+        orderBookMapRef.current.bids.delete(p);
       } else {
-        orderBookRef.current.bids.set(p, s);
+        orderBookMapRef.current.bids.set(p, s);
       }
     });
 
@@ -214,9 +165,9 @@ export function useBinanceWebSocket() {
       const p = parseFloat(price);
       const s = parseFloat(size);
       if (s === 0) {
-        orderBookRef.current.asks.delete(p);
+        orderBookMapRef.current.asks.delete(p);
       } else {
-        orderBookRef.current.asks.set(p, s);
+        orderBookMapRef.current.asks.set(p, s);
       }
     });
 
@@ -268,89 +219,144 @@ export function useBinanceWebSocket() {
         updated[existing] = newKline;
         return updated;
       }
-      const newKlines = [...prev, newKline].slice(-100);
-      return newKlines;
+      return [...prev, newKline].slice(-100);
     });
   }, []);
 
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      return;
-    }
+  useEffect(() => {
+    let mounted = true;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const streams = [
-      "btcusdt@trade",
-      "btcusdt@depth@100ms",
-      "btcusdt@kline_1m",
-    ];
-    const wsUrl = `${BINANCE_WS_URL}/${streams.join("/")}`;
+    const fetchInitialData = async () => {
+      try {
+        const [depthRes, tickerRes] = await Promise.all([
+          fetch("/api/binance/depth?symbol=BTCUSDT&limit=20"),
+          fetch("/api/binance/ticker?symbol=BTCUSDT"),
+        ]);
 
-    try {
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
+        if (!mounted) return;
 
-      ws.onopen = () => {
-        setIsConnected(true);
-        setConnectionError(null);
-        fetchInitialData();
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          
-          if (data.e === "trade") {
-            processTrade(data as BinanceTradeEvent);
-          } else if (data.e === "depthUpdate") {
-            processDepth(data as BinanceDepthEvent);
-          } else if (data.e === "kline") {
-            processKline(data as BinanceKlineEvent);
-          }
-        } catch (err) {
-          console.error("Failed to parse WebSocket message:", err);
+        if (!depthRes.ok || !tickerRes.ok) {
+          throw new Error("Failed to fetch initial data");
         }
-      };
 
-      ws.onerror = () => {
-        setConnectionError("WebSocket connection error");
-        setIsConnected(false);
-      };
+        const depthData: BinanceDepthSnapshot = await depthRes.json();
+        const tickerData: Binance24hrTicker = await tickerRes.json();
 
-      ws.onclose = () => {
-        setIsConnected(false);
-        setHasInitialData(false);
-        snapshotLastUpdateIdRef.current = 0;
-        depthBufferRef.current = [];
+        if (!mounted) return;
+
+        snapshotLastUpdateIdRef.current = depthData.lastUpdateId;
         
-        reconnectTimeoutRef.current = setTimeout(() => {
-          connect();
-        }, 3000);
-      };
-    } catch (err) {
-      setConnectionError("Failed to create WebSocket connection");
-      setIsConnected(false);
-    }
-  }, [fetchInitialData, processDepth, processTrade, processKline]);
+        orderBookMapRef.current.bids.clear();
+        orderBookMapRef.current.asks.clear();
+        
+        depthData.bids.forEach(([price, size]) => {
+          orderBookMapRef.current.bids.set(parseFloat(price), parseFloat(size));
+        });
+        
+        depthData.asks.forEach(([price, size]) => {
+          orderBookMapRef.current.asks.set(parseFloat(price), parseFloat(size));
+        });
 
-  const disconnect = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      clearTimeout(reconnectTimeoutRef.current);
-      reconnectTimeoutRef.current = null;
-    }
+        updateOrderBookState();
+
+        const lastPrice = parseFloat(tickerData.lastPrice);
+        const priceChangePercent = parseFloat(tickerData.priceChangePercent);
+        
+        setCurrentPrice(lastPrice);
+        setPriceChange24h(priceChangePercent);
+        setHasInitialData(true);
+
+        depthBufferRef.current.forEach((event) => {
+          if (event.u > snapshotLastUpdateIdRef.current) {
+            applyDepthUpdate(event);
+          }
+        });
+        depthBufferRef.current = [];
+      } catch (err) {
+        console.error("Failed to fetch initial data:", err);
+        if (mounted) {
+          setConnectionError("Failed to fetch market data");
+          setHasInitialData(true);
+        }
+      }
+    };
+
+    const connectWebSocket = () => {
+      if (ws?.readyState === WebSocket.OPEN) return;
+
+      const streams = ["btcusdt@trade", "btcusdt@depth@100ms", "btcusdt@kline_1m"];
+      const wsUrl = `${BINANCE_WS_URL}/${streams.join("/")}`;
+
+      try {
+        ws = new WebSocket(wsUrl);
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          if (mounted) {
+            setIsConnected(true);
+            setConnectionError(null);
+          }
+        };
+
+        ws.onmessage = (event) => {
+          if (!mounted) return;
+          try {
+            const data = JSON.parse(event.data);
+            if (data.e === "trade") {
+              processTrade(data as BinanceTradeEvent);
+            } else if (data.e === "depthUpdate") {
+              processDepth(data as BinanceDepthEvent);
+            } else if (data.e === "kline") {
+              processKline(data as BinanceKlineEvent);
+            }
+          } catch (err) {
+            console.error("Failed to parse WebSocket message:", err);
+          }
+        };
+
+        ws.onerror = () => {
+          if (mounted) {
+            setConnectionError("WebSocket unavailable");
+            setIsConnected(false);
+          }
+        };
+
+        ws.onclose = () => {
+          if (mounted) {
+            setIsConnected(false);
+            snapshotLastUpdateIdRef.current = 0;
+            depthBufferRef.current = [];
+            reconnectTimer = setTimeout(connectWebSocket, 10000);
+            reconnectTimeoutRef.current = reconnectTimer;
+          }
+        };
+      } catch (err) {
+        if (mounted) {
+          setConnectionError("WebSocket unavailable");
+          setIsConnected(false);
+        }
+      }
+    };
+
+    fetchInitialData();
+    connectWebSocket();
+
+    return () => {
+      mounted = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      if (ws) ws.close();
+      if (wsRef.current) wsRef.current.close();
+    };
+  }, [updateOrderBookState, applyDepthUpdate, processDepth, processTrade, processKline]);
+
+  const reconnect = useCallback(() => {
     if (wsRef.current) {
       wsRef.current.close();
-      wsRef.current = null;
     }
-    setIsConnected(false);
-    setHasInitialData(false);
   }, []);
-
-  useEffect(() => {
-    connect();
-    return () => {
-      disconnect();
-    };
-  }, [connect, disconnect]);
 
   return {
     currentPrice,
@@ -361,6 +367,6 @@ export function useBinanceWebSocket() {
     isConnected,
     hasInitialData,
     connectionError,
-    reconnect: connect,
+    reconnect,
   };
 }

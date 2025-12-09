@@ -2,10 +2,58 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 
+const BINANCE_REST_URL = "https://api.binance.com/api/v3";
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  // Binance API Proxy Routes
+  app.get("/api/binance/depth", async (req, res) => {
+    try {
+      const { symbol = "BTCUSDT", limit = "20" } = req.query;
+      const response = await fetch(`${BINANCE_REST_URL}/depth?symbol=${symbol}&limit=${limit}`);
+      if (!response.ok) {
+        throw new Error(`Binance API error: ${response.status}`);
+      }
+      const data = await response.json();
+      res.json(data);
+    } catch (error) {
+      console.error("Failed to fetch depth:", error);
+      res.status(500).json({ error: "Failed to fetch order book data" });
+    }
+  });
+
+  app.get("/api/binance/ticker", async (req, res) => {
+    try {
+      const { symbol = "BTCUSDT" } = req.query;
+      const response = await fetch(`${BINANCE_REST_URL}/ticker/24hr?symbol=${symbol}`);
+      if (!response.ok) {
+        throw new Error(`Binance API error: ${response.status}`);
+      }
+      const data = await response.json();
+      res.json(data);
+    } catch (error) {
+      console.error("Failed to fetch ticker:", error);
+      res.status(500).json({ error: "Failed to fetch ticker data" });
+    }
+  });
+
+  app.get("/api/binance/klines", async (req, res) => {
+    try {
+      const { symbol = "BTCUSDT", interval = "1m", limit = "100" } = req.query;
+      const response = await fetch(`${BINANCE_REST_URL}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`);
+      if (!response.ok) {
+        throw new Error(`Binance API error: ${response.status}`);
+      }
+      const data = await response.json();
+      res.json(data);
+    } catch (error) {
+      console.error("Failed to fetch klines:", error);
+      res.status(500).json({ error: "Failed to fetch klines data" });
+    }
+  });
+
   // Market Data Routes
   app.get("/api/market", async (req, res) => {
     try {
