@@ -1,0 +1,859 @@
+{
+  "product_spec": {
+    "personas": [
+      {
+        "name": "Day Trader",
+        "pain_points": "Fragmented data across exchanges, slow alerts, missed arbitrage opportunities",
+        "needs": "Real-time orderbook depth, <2s alert latency, exchange flow tracking, multi-exchange execution"
+      },
+      {
+        "name": "Risk Manager (Institutional)",
+        "pain_points": "Lack of on-chain visibility, portfolio tail risk, counterparty exposure",
+        "needs": "Whale transaction monitoring, custody tracking, correlation matrices, risk scoring"
+      },
+      {
+        "name": "Quantitative Analyst",
+        "pain_points": "Manual feature engineering, scattered data sources, no backtesting environment",
+        "needs": "Clean historical data, ML feature store, backtesting engine, signal attribution"
+      },
+      {
+        "name": "ETF/Fund Manager",
+        "pain_points": "Manual ETF flow tracking, no institutional wallet labeling, price correlation uncertainty",
+        "needs": "Automated SEC filing ingestion, Grayscale/custody monitoring, flow-price correlation dashboards"
+      }
+    ],
+    "prioritized_features": [
+      {
+        "phase": "MVP (Weeks 1-8)",
+        "features": [
+          "Real-time ticker with <2s latency (Binance, Coinbase, Kraken WebSocket)",
+          "Live candlestick charts (1m, 5m, 15m, 1h, 4h, 1d)",
+          "Multi-exchange orderbook depth visualization",
+          "Customizable watchlist with drag-drop reordering",
+          "Price alert system (threshold-based: above/below, % change)",
+          "User authentication with JWT + refresh tokens",
+          "Basic REST API for market data (/api/market, /api/orderbook, /api/ticker)"
+        ]
+      },
+      {
+        "phase": "Phase 2 (Weeks 9-16)",
+        "features": [
+          "Exchange flow monitoring (CEX inflow/outflow tracking, real-time balance snapshots)",
+          "Whale transaction detection (>$1M transfers on Ethereum/Bitcoin)",
+          "Address labeling system (exchanges, whales, institutions)",
+          "Multi-channel alerts (email, webhook, Telegram via CCXT notifications)",
+          "Advanced alert conditions (AND/OR logic, indicator-based triggers)",
+          "Mempool monitoring for pending transactions",
+          "On-chain heatmaps (network activity, gas distribution)"
+        ]
+      },
+      {
+        "phase": "Phase 3 (Weeks 17-24)",
+        "features": [
+          "ETF flow tracking (SEC filing ingestion, IBIT/FBTC/GBTC daily flows)",
+          "Institutional wallet monitoring (Grayscale, Michael Saylor, Bankrupt exchange addresses)",
+          "Anomaly detection (statistical models for unusual volume/price spikes)",
+          "Market regime classification (bull/bear/sideways ML models)",
+          "Risk scoring for addresses (transaction history, counterparty risk)",
+          "Whale behavior clustering (K-means on transaction patterns)",
+          "Backtesting engine (walk-forward, Monte Carlo simulation)"
+        ]
+      }
+    ],
+    "ux_flows": [
+      {
+        "flow": "Price Alert Setup",
+        "steps": [
+          "User selects crypto from watchlist",
+          "Chooses alert type (price threshold, % change, technical indicator)",
+          "Sets notification channels (email, webhook, Telegram)",
+          "Reviews alert in dashboard; toggle on/off"
+        ]
+      },
+      {
+        "flow": "Whale Transaction Monitoring",
+        "steps": [
+          "Dashboard displays recent large transfers (>$1M) in real-time table",
+          "User clicks row to view transaction details (sender/receiver labels, blockchain confirmation)",
+          "Option to set alert on specific address"
+        ]
+      },
+      {
+        "flow": "ETF Flow Correlation Analysis",
+        "steps": [
+          "User navigates to ETF dashboard",
+          "System fetches latest SEC filings and calculates daily flows",
+          "Display price-flow correlation scatter plot (past 90 days)",
+          "Overlay institutional sentiment indicator based on flow direction"
+        ]
+      }
+    ],
+    "api_contracts": [
+      {
+        "endpoint": "GET /api/market/tickers",
+        "auth": "Bearer JWT",
+        "request": { "symbols": ["BTC", "ETH"], "interval": "1m" },
+        "response": {
+          "tickers": [
+            { "symbol": "BTC", "price": 42000.50, "change24h": 2.5, "volume24h": 25000000, "bid": 42000, "ask": 42001 }
+          ]
+        },
+        "rateLimit": "1000 req/min (PRO tier)"
+      },
+      {
+        "endpoint": "GET /api/blockchain/whale-transactions",
+        "auth": "Bearer JWT",
+        "params": { "chain": "ethereum", "minValue": 1000000, "limit": 50 },
+        "response": {
+          "transactions": [
+            { "txHash": "0x...", "from": "0x...", "to": "0x...", "value": 5000000, "timestamp": 1702000000, "fromLabel": "Binance Deposit", "toLabel": "Unknown" }
+          ]
+        },
+        "rateLimit": "100 req/min (PRO tier)"
+      },
+      {
+        "endpoint": "POST /api/alerts",
+        "auth": "Bearer JWT",
+        "body": { "symbol": "BTC", "condition": "above_threshold", "targetPrice": 45000, "channels": ["email", "telegram"] },
+        "response": { "alertId": "uuid", "status": "active", "createdAt": "2024-12-09T15:00:00Z" },
+        "rateLimit": "50 req/min"
+      },
+      {
+        "endpoint": "GET /api/etf/flows",
+        "auth": "Bearer JWT",
+        "params": { "etfs": ["IBIT", "FBTC", "GBTC"], "days": 90 },
+        "response": {
+          "flows": [
+            { "etf": "IBIT", "date": "2024-12-08", "inflow": 150000000, "outflow": 50000000, "netFlow": 100000000 }
+          ]
+        },
+        "rateLimit": "100 req/min (PRO tier)"
+      }
+    ],
+    "acceptance_criteria": [
+      "Dashboard loads in <5s, API responses in <2s",
+      "Real-time ticker updates within 500ms of price change",
+      "Alert delivery within 10s of trigger condition met",
+      "99.9% uptime (monitored via Datadog)",
+      "Data accuracy >99.5% vs. CoinGecko/Binance official sources",
+      "Support 10,000 concurrent users without degradation"
+    ]
+  },
+  "architecture": {
+    "data_ingestion": {
+      "exchange_websockets": [
+        { "source": "Binance", "streams": "@trade, @depth, @kline_1m", "latency": "<50ms", "reliability": "auto-reconnect with exponential backoff" },
+        { "source": "Coinbase Pro", "streams": "ticker, level2, matches", "latency": "<100ms", "reliability": "failover to REST API on disconnect" },
+        { "source": "Kraken", "streams": "ticker, spread, trade", "latency": "<100ms", "reliability": "connection pooling with 3 replicas" }
+      ],
+      "blockchain_rpcs": [
+        { "provider": "Alchemy", "chains": ["Ethereum", "Arbitrum", "Polygon", "Bitcoin"], "method": "eth_getBlockByNumber, eth_getLogs, btc_getblock", "latency": "<500ms", "cost": "$50/month free tier → $0.45/1M requests" },
+        { "provider": "QuickNode", "chains": "66+ EVM chains", "fallback": "Infura", "latency": "<300ms", "cost": "$49/month" }
+      ],
+      "indexers": [
+        { "service": "The Graph", "subgraphs": "Uniswap, Aave, OpenSea", "latency": "<5s", "cost": "Free tier" },
+        { "service": "CoinMetrics", "data": "on-chain metrics, exchange flows", "latency": "<1h", "cost": "$500/month" }
+      ]
+    },
+    "streaming_architecture": {
+      "message_broker": "Apache Kafka (3-node cluster) or Redis Streams for MVP",
+      "topics": [
+        "market.tickers (Binance/Coinbase/Kraken)",
+        "blockchain.transactions (Ethereum/Bitcoin mempool)",
+        "blockchain.blocks (finalized blocks)",
+        "exchange.inflows (CEX balance changes)",
+        "alerts.triggered (user-defined alerts)"
+      ],
+      "processing": "Kafka Streams for OHLCV aggregation (1m, 5m, 15m, 1h, 4h, 1d), Faust for Python microservices"
+    },
+    "storage_layer": {
+      "timeseries_db": "TimescaleDB (PostgreSQL extension) for <2s query latency, retention 1 year",
+      "olap_warehouse": "ClickHouse for historical analysis, S3 Parquet backup (cold storage >1 year)",
+      "cache": "Redis (TTL 5min for prices, 1h for ETF flows)",
+      "user_data": "PostgreSQL (alerts, watchlists, preferences)",
+      "document_store": "MongoDB for ML features and metadata"
+    },
+    "real_time_path": {
+      "flow": "WebSocket → Kafka → Stream Processor → Redis Cache → WebSocket to Client",
+      "latency_budget": "<2s (WebSocket 100ms, Kafka 200ms, Processing 500ms, Cache 100ms, WebSocket 100ms)"
+    },
+    "olap_path": {
+      "flow": "ClickHouse → GraphQL API → Frontend Dashboard",
+      "query_latency": "<5s for 1-year historical queries"
+    },
+    "multi_region": {
+      "regions": ["us-east-1 (primary)", "eu-west-1 (secondary)", "ap-southeast-1 (tertiary)"],
+      "replication": "Active-active with multi-master Postgres",
+      "cdn": "CloudFront for frontend assets, Fastly for API responses"
+    },
+    "ha_patterns": [
+      "Kafka replication factor 3, MinISR 2",
+      "TimescaleDB hot standby with WAL shipping",
+      "Redis cluster mode with 3 replicas",
+      "Application auto-scaling (Kubernetes HPA based on API latency)"
+    ],
+    "infrastructure_costs": {
+      "mvp_milestone_1": {
+        "compute": "t3.large × 3 nodes (backend) = $300/month",
+        "database": "PostgreSQL db.t3.medium (RDS) = $100/month, TimescaleDB license $0 (OSS)",
+        "cache": "ElastiCache redis.t3.micro = $20/month",
+        "storage": "S3 (cold storage) = $10/month",
+        "external_apis": "Alchemy free tier = $0, CoinGecko free tier = $0",
+        "monitoring": "Datadog free tier = $0",
+        "total": "$430/month infra + $180K dev (6 months, 5-person team)"
+      },
+      "milestone_2": {
+        "compute": "t3.xlarge × 6 nodes = $700/month",
+        "database": "db.r5.xlarge (RDS with read replicas) = $400/month",
+        "cache": "Redis cluster (3 shards × 2 replicas) = $150/month",
+        "kafka": "MSK (3 nodes) = $200/month",
+        "external_apis": "Alchemy paid tier ~$200/month, CoinMetrics $500/month",
+        "monitoring": "Datadog Pro = $200/month",
+        "total": "$2,350/month + $120K dev (Phase 2)"
+      },
+      "post_mvp_scale": {
+        "compute": "m5.2xlarge × 10 = $2,000/month",
+        "database": "db.r6i.4xlarge × 3 regions = $3,000/month",
+        "analytics": "ClickHouse cloud = $1,000/month",
+        "external_apis": "Kaiko, Amberdata, SEC EDGAR = $2,000/month",
+        "total": "$8,000+/month"
+      }
+    }
+  },
+  "data_feeds": {
+    "feeds": [
+      {
+        "name": "Binance Spot Market Data",
+        "type": "CEX WebSocket (trade, depth, kline)",
+        "latency": "<50ms",
+        "cost": "$0 (free)",
+        "schema": { "symbol": "BTCUSDT", "price": 42000, "quantity": 0.5, "time": 1702000000000 },
+        "refresh_cadence": "Real-time (sub-second)",
+        "fallback": "Binance REST API with 1s polling",
+        "volume": "~500K tickers/minute"
+      },
+      {
+        "name": "Ethereum RPC (Alchemy)",
+        "type": "Blockchain transactions, blocks, mempool",
+        "latency": "<500ms",
+        "cost": "Free tier 30M CUs/month (~1.2M requests), Paid $0.45/1M requests",
+        "schema": { "txHash": "0x...", "from": "0x...", "to": "0x...", "value": "1000000000000000000", "gasPrice": "20000000000" },
+        "refresh_cadence": "Real-time (block by block, ~12s Ethereum)",
+        "fallback": "Infura RPC",
+        "volume": "~200 blocks/min Ethereum"
+      },
+      {
+        "name": "CoinGecko Market Data",
+        "type": "Aggregated OHLCV, market cap, volume",
+        "latency": "30s cache (free tier), real-time (paid tier)",
+        "cost": "Free tier 30 calls/min, Paid tier $499/month (500 calls/min)",
+        "schema": { "id": "bitcoin", "symbol": "BTC", "name": "Bitcoin", "current_price": 42000, "market_cap": 821000000000, "market_cap_rank": 1, "fully_diluted_valuation": 883000000000, "total_volume": 32000000000, "high_24h": 43000, "low_24h": 41500, "price_change_24h": 1000, "price_change_percentage_24h": 2.44 },
+        "refresh_cadence": "Hourly",
+        "fallback": "TokenTerminal API",
+        "volume": "13M+ tokens across 240 chains"
+      },
+      {
+        "name": "SEC EDGAR ETF Filings",
+        "type": "Bitcoin/Ethereum ETF daily flows, holdings",
+        "latency": "<1 hour (filed end-of-day)",
+        "cost": "$0 (public data)",
+        "schema": { "etf_ticker": "IBIT", "date": "2024-12-08", "aum": 50000000000, "shares_outstanding": 1000000, "isin": "US0000000000", "holdings": [{ "ticker": "BTC", "weight": 1.0 }] },
+        "refresh_cadence": "Daily (post-market)",
+        "fallback": "ETF.com API",
+        "volume": "50+ ETFs (IBIT, FBTC, GBTC, ARKB, etc.)"
+      },
+      {
+        "name": "The Graph (Uniswap Subgraph)",
+        "type": "DEX volume, liquidity, token swaps",
+        "latency": "<5s",
+        "cost": "$0 (free tier), $0.02 per 1M queries (paid)",
+        "schema": { "id": "0x...", "token0": { "id": "0xdac17f958d2ee523a2206206994597c13d831ec7", "symbol": "USDT", "decimals": 6 }, "token1": { "id": "0xc02aaa39b223fe8d0a0e8e4f27ead9083c756cc2", "symbol": "WETH", "decimals": 18 }, "reserve0": "1000000000000", "reserve1": "500000000000000000000" },
+        "refresh_cadence": "Block-by-block (Ethereum)",
+        "fallback": "Uniswap V3 RPC calls",
+        "volume": "1M+ liquidity pools"
+      }
+    ],
+    "cost_summary": {
+      "phase_1": "$0 (free tier APIs only)",
+      "phase_2": "$700/month (add Alchemy paid tier, CoinMetrics)",
+      "phase_3": "$2,500/month (add Kaiko, Amberdata, specialized providers)"
+    }
+  },
+  "roadmap": {
+    "mvp_scope": "6 months, 3-dev team + 1 data engineer + 1 PM. Focus: real-time tickers, basic alerts, multi-exchange orderbook, whale monitoring, ETF flows.",
+    "milestones": [
+      {
+        "milestone": "M1: Foundation (Weeks 1-8)",
+        "sprints": [
+          {
+            "sprint": "Sprint 1-2 (Weeks 1-4)",
+            "tasks": [
+              "Dev setup: Docker, CI/CD, PostgreSQL + TimescaleDB schemas",
+              "Binance/Coinbase WebSocket client + Kafka topic setup",
+              "Frontend: React dashboard shell, real-time ticker component",
+              "Backend: /api/market/tickers, /api/orderbook endpoints",
+              "Redis cache for price data (TTL 5min)"
+            ],
+            "deliverables": ["Live ticker with 5 cryptos", "Orderbook depth chart"],
+            "kpis": ["<2s API latency", "99% data freshness"]
+          },
+          {
+            "sprint": "Sprint 3-4 (Weeks 5-8)",
+            "tasks": [
+              "Authentication: JWT + user registration (Replit Auth or bcrypt)",
+              "Watchlist CRUD: add/remove/reorder cryptos",
+              "Price alert system: threshold-based triggers",
+              "Email notifications via SendGrid",
+              "Database: user preferences, alert history"
+            ],
+            "deliverables": ["User authentication", "Watchlist + alerts"],
+            "kpis": ["Alert accuracy >95%", "Alert delivery <10s"]
+          }
+        ]
+      },
+      {
+        "milestone": "M2: Core Features (Weeks 9-16)",
+        "sprints": [
+          {
+            "sprint": "Sprint 5-6 (Weeks 9-12)",
+            "tasks": [
+              "On-chain: Alchemy RPC integration for Ethereum transactions",
+              "Whale detection: Filter txs >$1M, real-time alerting",
+              "Address labeling: Binance/Kraken/Coinbase deposit addresses",
+              "Mempool monitoring: pending transaction tracking",
+              "UI: Transaction flow visualization, address drill-down"
+            ],
+            "deliverables": ["Whale transaction dashboard", "Address labels"],
+            "kpis": ["<5s whale detection latency", "Label accuracy >90%"]
+          },
+          {
+            "sprint": "Sprint 7-8 (Weeks 13-16)",
+            "tasks": [
+              "Exchange flow: Track CEX inflows/outflows (balance snapshots, Glassnode API)",
+              "Advanced alerts: AND/OR logic, indicator-based conditions",
+              "Multi-channel: Webhook support, Telegram bot integration",
+              "API expansion: /api/blockchain/whale-transactions, /api/cex/flows",
+              "Load testing: 5,000 concurrent users"
+            ],
+            "deliverables": ["Exchange flow dashboard", "Advanced alerting"],
+            "kpis": ["99.9% uptime", "P95 latency <2s"]
+          }
+        ]
+      },
+      {
+        "milestone": "M3: Intelligence Layer (Weeks 17-24)",
+        "sprints": [
+          {
+            "sprint": "Sprint 9-10 (Weeks 17-20)",
+            "tasks": [
+              "ETF flows: SEC EDGAR parser, daily inflow/outflow calculation",
+              "Institutional tracking: Grayscale GBTC, MicroStrategy holdings",
+              "Correlation analysis: Price vs ETF flow scatter plots (90-day history)",
+              "Feature store: ML dataset for anomaly detection (features: volume, price, flow)",
+              "Backtesting: Load historical data, test alert logic on past 1-year data"
+            ],
+            "deliverables": ["ETF flow dashboard", "Correlation analysis"],
+            "kpis": ["ETF flow accuracy >99%", "Correlation R² >0.7"]
+          },
+          {
+            "sprint": "Sprint 11-12 (Weeks 21-24)",
+            "tasks": [
+              "Anomaly detection: Isolation Forest model on volume/price spikes",
+              "Whale clustering: K-means on transaction patterns (sender/receiver behavior)",
+              "Risk scoring: Transaction risk model (counterparty, chain risk)",
+              "Sentiment baseline: ETF flow sentiment (bullish/bearish/neutral)",
+              "Dashboard: anomalies, clustering insights, risk scores"
+            ],
+            "deliverables": ["ML anomaly detection", "Risk scoring module"],
+            "kpis": ["Anomaly precision >90%", "Model retraining weekly"]
+          }
+        ]
+      },
+      {
+        "milestone": "M4: Scale & Polish (Weeks 25-26)",
+        "sprints": [
+          {
+            "sprint": "Sprint 13 (Week 25)",
+            "tasks": [
+              "Security audit: OWASP Top 10, penetration testing",
+              "Performance: CDN rollout, database query optimization, connection pooling",
+              "Monitoring: Datadog dashboards, alerting on SLO violations",
+              "Disaster recovery: backup procedures, multi-region failover test",
+              "Load test: 10,000 concurrent users, <2s P95 latency target"
+            ],
+            "deliverables": ["Security audit report", "Performance baselines"],
+            "kpis": ["99.99% uptime achieved", "MTTR <15min"]
+          },
+          {
+            "sprint": "Sprint 14 (Week 26)",
+            "tasks": [
+              "Pricing model: Stripe integration (Free, PRO $29/mo, Enterprise)",
+              "Billing: usage metering (API calls, alerts), invoice generation",
+              "Beta launch: 100 users, feedback collection",
+              "Documentation: API docs (Swagger), user guide, runbooks",
+              "Go-live: production deployment, monitoring activation"
+            ],
+            "deliverables": ["Live platform on Replit/AWS", "Documentation"],
+            "kpis": ["Customer NPS >50", "Churn <5%/month"]
+          }
+        ]
+      }
+    ],
+    "kpis": [
+      { "name": "MTTR (Mean Time To Recovery)", "target": "<15 minutes", "measurement": "Datadog incident tracking" },
+      { "name": "Data Freshness", "target": "<2 seconds for ticker, <5s for on-chain", "measurement": "Timestamp diff between source and dashboard" },
+      { "name": "Alert Precision", "target": ">95%", "measurement": "Triggered alerts / legitimate conditions * 100" },
+      { "name": "API Latency (P95)", "target": "<2 seconds", "measurement": "Response time histogram" },
+      { "name": "Uptime", "target": "99.9%", "measurement": "Minutes up / total minutes * 100" }
+    ],
+    "go_no_go_criteria": [
+      "M1: API latency <2s, real-time ticker synced with Binance within 500ms, 99% data accuracy",
+      "M2: Whale detection accuracy >90%, CEX flow tracking >98% vs Glassnode, zero security incidents",
+      "M3: Anomaly precision >85%, correlation R² >0.6, model training pipelines automated",
+      "M4: 99.9% uptime, zero critical bugs in beta, SLA compliance >99%, revenue >$10K MRR at go-live"
+    ]
+  },
+  "ml_modules": {
+    "modules": [
+      {
+        "name": "Anomaly Detection",
+        "type": "Isolation Forest on real-time volume/price spikes",
+        "input_features": ["price_pct_change_1m", "volume_ratio_24h", "bid_ask_spread", "transaction_count"],
+        "labels": "Labeled by domain experts (true anomaly / false alarm) from past 1 year",
+        "eval_metrics": ["Precision >90%", "Recall >80%", "F1 Score >0.85"],
+        "retraining": "Weekly (new market data, model drift detection via PSI)",
+        "monitoring": "Precision/recall dashboard, alert false positive ratio"
+      },
+      {
+        "name": "Market Regime Classification",
+        "type": "Hidden Markov Model (3 states: bull, bear, sideways)",
+        "input_features": ["RSI_14", "MACD", "Bollinger_Band_position", "volume_SMA_ratio", "ETF_flow_direction"],
+        "labels": "Manual classification based on price action + volume",
+        "eval_metrics": ["Accuracy >75%", "Macro F1 >0.70"],
+        "retraining": "Bi-weekly",
+        "monitoring": "Regime transition dashboard, confusion matrix"
+      },
+      {
+        "name": "Whale Behavior Clustering",
+        "type": "K-means clustering on transaction patterns",
+        "input_features": ["transaction_frequency", "avg_value", "holding_duration", "exchange_pairs", "time_of_day_pattern"],
+        "labels": "Unsupervised (cluster interpretation after training)",
+        "eval_metrics": ["Silhouette score >0.5", "Davies-Bouldin <2.0"],
+        "retraining": "Monthly",
+        "monitoring": "Cluster composition changes, new whale emergence alerts"
+      },
+      {
+        "name": "Risk Scoring",
+        "type": "Gradient Boosting (XGBoost) - binary classification for high-risk addresses",
+        "input_features": ["transaction_history_length", "unique_counterparties", "exchange_contact_ratio", "blacklist_flag", "recent_large_movements"],
+        "labels": "Known compromised/risky addresses (Rekt lists, exchange hacks, sanctioned addresses)",
+        "eval_metrics": ["AUC >0.85", "Precision >90% at risk threshold"],
+        "retraining": "Weekly",
+        "monitoring": "FPR vs TPR curve, model calibration"
+      },
+      {
+        "name": "Signal Detection",
+        "type": "Ensemble (voting classifier): Anomaly + Regime + Sentiment",
+        "input_features": "Outputs from above 3 modules + ETF flow sentiment + social media mentions (Twitter API)",
+        "labels": "Manual label: 1=actionable signal, 0=noise",
+        "eval_metrics": ["Precision >80%", "Sharpe ratio >1.5 (backtested)"],
+        "retraining": "Bi-weekly",
+        "monitoring": "Signal hit rate, realized PnL if executed (backtesting)"
+      },
+      {
+        "name": "Feature Store",
+        "type": "Offline + online feature computation using Feast",
+        "features": "500+ time-series features (OHLCV, technical indicators, on-chain metrics, macro data)",
+        "refresh_cadence": "1m for streaming features, 1h for batch features",
+        "storage": "MongoDB (document store) + Redis (hot cache)",
+        "api": "/api/features/{entity_id}/{feature_group} for model training/serving"
+      }
+    ]
+  },
+  "compliance": {
+    "encryption": {
+      "data_at_rest": "AES-256 for PostgreSQL (AWS RDS encryption), TDE for sensitive fields (API keys, user credentials)",
+      "data_in_transit": "TLS 1.3 for all API calls, mTLS for internal service-to-service communication",
+      "key_management": "AWS KMS for key rotation (90-day rotation policy), Replit Secrets for API keys"
+    },
+    "access_control": {
+      "least_privilege": "IAM roles per microservice (read-only for ticker service, write for alerts), database row-level security (RLS) by user_id",
+      "authentication": "JWT + refresh tokens (24h expiry), optional 2FA (TOTP) for PRO tier",
+      "audit_logs": "All data access logged to immutable audit table (user_id, endpoint, timestamp, data_accessed)"
+    },
+    "gdpr": {
+      "right_to_deletion": "User data deletion within 30 days (soft delete after 7 days, hard delete after 30 days)",
+      "data_residency": "EU users' data stored on eu-west-1 region (AWS Ireland)",
+      "consent_management": "Explicit opt-in for marketing emails, data processing agreement with users",
+      "dpa_vendors": "Binance (CCPA compliant), CoinGecko (GDPR certified), Alchemy (SOC2 Type II)"
+    },
+    "data_retention": {
+      "user_data": "Active users: indefinite; Deleted users: 30 days",
+      "market_data": "Tickers: 1 year (cold storage after 3 months), on-chain transactions: 2 years",
+      "logs": "Application logs: 90 days, audit logs: 2 years, error logs: 30 days"
+    },
+    "vendor_compliance": [
+      {
+        "vendor": "Binance WebSocket",
+        "data_license": "Real-time market data (royalty-free for non-commercial redistribution)",
+        "compliance": "User agrees to Binance ToS, no direct redistribution allowed (only aggregated in dashboard)"
+      },
+      {
+        "vendor": "Alchemy RPC",
+        "data_license": "Blockchain data is immutable/public; Alchemy ToS requires auth token",
+        "compliance": "Free tier acceptable for MVP, paid tier for scale; data can be cached/analyzed"
+      },
+      {
+        "vendor": "CoinGecko API",
+        "data_license": "Free tier: CC-BY-SA 4.0 (attribution required in UI), Paid tier: commercial license",
+        "compliance": "Include 'Data from CoinGecko' attribution in dashboard footer"
+      },
+      {
+        "vendor": "SEC EDGAR",
+        "data_license": "Public domain (no restrictions)",
+        "compliance": "Free to ingest, process, and redistribute"
+      }
+    ],
+    "incident_playbook": {
+      "data_breach": [
+        "1. Isolate affected system within 15 minutes",
+        "2. Notify CISO + legal team immediately",
+        "3. Audit database for unauthorized access (query logs)",
+        "4. Begin user notification within 24 hours (GDPR requirement)",
+        "5. Post-mortem and remediation within 72 hours"
+      ],
+      "service_outage": [
+        "1. Page on-call engineer (PagerDuty)",
+        "2. Switch to secondary region (auto-failover within 2 min)",
+        "3. Update status page (publicly visible)",
+        "4. Communicate ETA every 15 minutes",
+        "5. Root cause analysis within 24 hours"
+      ],
+      "data_accuracy_issue": [
+        "1. Alert product team if data drift >1% detected",
+        "2. Rollback to last known good state (automated snapshot)",
+        "3. Notify users via email/dashboard banner",
+        "4. Halt alerts/signals until resolved"
+      ]
+    }
+  },
+  "observability": {
+    "logging": {
+      "framework": "Winston (backend) + Sentry (error tracking)",
+      "levels": "DEBUG (development), INFO (general), WARN (issues), ERROR (critical failures)",
+      "centralization": "ELK stack (Elasticsearch) or CloudWatch Logs",
+      "sampling": "100% for errors, 10% for INFO (cost optimization)"
+    },
+    "tracing": {
+      "framework": "Jaeger for distributed tracing (OpenTelemetry instrumentation)",
+      "instrumented_services": "API gateway, Kafka consumers, database queries, external API calls",
+      "trace_retention": "7 days hot storage, 30 days cold storage"
+    },
+    "slas": {
+      "api_latency": "P95 <2s (99.9% of requests)",
+      "alert_delivery": "<10s from trigger to user notification (99%)",
+      "data_freshness": "Tickers <2s, on-chain <5s, ETF flows <1h",
+      "uptime": "99.9% monthly availability"
+    },
+    "canaries": [
+      {
+        "name": "Ticker Freshness",
+        "check": "GET /api/market/tickers?symbols=BTC every 10s; verify timestamp <2s old",
+        "alert": "If 3 consecutive failures, page on-call"
+      },
+      {
+        "name": "Whale Alert Latency",
+        "check": "Inject test transaction to blockchain, measure time to alert trigger",
+        "target": "<5s; alert if >10s"
+      },
+      {
+        "name": "ETF Flow Accuracy",
+        "check": "Compare yesterday's flows against SEC filing; verify >98% accuracy",
+        "alert": "If discrepancy >2%, pause ETF flow feature"
+      }
+    ],
+    "dashboards": [
+      {
+        "name": "System Health",
+        "metrics": ["API latency (P50, P95, P99)", "Error rate (%)", "Uptime (99.9% target line)", "Database CPU/memory", "Cache hit rate"]
+      },
+      {
+        "name": "Data Quality",
+        "metrics": ["Ticker freshness (target <2s)", "Whale detection accuracy", "ETF flow accuracy vs SEC", "Data drift (PSI) per model"]
+      },
+      {
+        "name": "Business",
+        "metrics": ["MAU (Monthly Active Users)", "API calls/day", "Alert precision (%)", "Revenue/MRR", "Churn rate"]
+      }
+    ],
+    "rollback_strategy": {
+      "api_changes": "Blue-green deployment; instant rollback if canaries fail",
+      "database_schema": "Backward-compatible migrations; 1-day rollback window",
+      "ml_models": "A/B test new model on 10% traffic; rollback if precision <85%",
+      "external_api_changes": "Circuit breaker pattern; fallback to cached data on provider outage"
+    }
+  },
+  "pricing": {
+    "tiers": [
+      {
+        "tier": "Free",
+        "price": "$0",
+        "limits": [
+          "Real-time tickers: 5 cryptos, 5-minute refresh",
+          "Watchlist: 10 items",
+          "Price alerts: 3 active alerts",
+          "API rate limit: 10 req/min",
+          "Data retention: 1 month",
+          "Support: Community (Telegram)"
+        ],
+        "features": ["Real-time tickers", "Basic watchlist", "Email alerts"]
+      },
+      {
+        "tier": "PRO",
+        "price": "$29/month",
+        "limits": [
+          "Real-time tickers: Unlimited cryptos, <2s refresh",
+          "Watchlist: Unlimited",
+          "Price alerts: Unlimited (with AND/OR logic)",
+          "API rate limit: 1,000 req/min",
+          "Data retention: 1 year",
+          "Whale transactions: Real-time alerts (>$1M)",
+          "Exchange flow tracking",
+          "Support: Email (24h response)"
+        ],
+        "features": ["Everything in Free", "Whale transaction alerts", "Exchange flow dashboard", "Advanced alerting", "API access"]
+      },
+      {
+        "tier": "Enterprise",
+        "price": "Custom (min $500/month)",
+        "limits": [
+          "All PRO features",
+          "Custom API endpoints",
+          "On-chain analytics (all chains)",
+          "Institutional wallet monitoring",
+          "Risk scoring + ML models",
+          "Backtesting engine",
+          "White-label option",
+          "Dedicated account manager",
+          "SLA guarantee (99.99% uptime)"
+        ],
+        "features": ["Everything in PRO", "ETF flow correlation", "Anomaly detection", "Risk scoring", "Backtesting"]
+      }
+    ],
+    "paywalls": [
+      {
+        "feature": "Whale transactions >$1M",
+        "free_limit": "5 alerts/day",
+        "pro_limit": "Unlimited"
+      },
+      {
+        "feature": "Exchange flow dashboard",
+        "free_limit": "Binance only, 1-hour refresh",
+        "pro_limit": "All major exchanges, real-time"
+      },
+      {
+        "feature": "ETF flow tracking",
+        "free_limit": "Not available",
+        "pro_limit": "Daily updates, correlation analysis"
+      },
+      {
+        "feature": "API rate limit",
+        "free_limit": "10 req/min",
+        "pro_limit": "1,000 req/min"
+      }
+    ],
+    "usage_telemetry": {
+      "metrics": [
+        "API calls per user/day (billable unit for Enterprise)",
+        "Alerts triggered per day",
+        "Data export volume (CSV/JSON)",
+        "WebSocket connection-hours",
+        "Backtesting compute hours"
+      ],
+      "implementation": "Stripe metering API, Prometheus metrics scraped hourly"
+    },
+    "financial_forecast": {
+      "year_1": {
+        "users": "500 (100 Free, 300 PRO, 100 Enterprise)",
+        "arpu": "$120 (blended)",
+        "mrr": "$60K",
+        "year_revenue": "$720K",
+        "costs": {
+          "infrastructure": "$50K",
+          "external_apis": "$20K",
+          "team": "$400K (4 FTE at year-end)",
+          "total": "$470K"
+        },
+        "gross_margin": "35%"
+      },
+      "year_2": {
+        "users": "5,000 (1,000 Free, 3,500 PRO, 500 Enterprise)",
+        "arpu": "$140",
+        "mrr": "$700K",
+        "year_revenue": "$8.4M",
+        "costs": {
+          "infrastructure": "$150K",
+          "external_apis": "$100K",
+          "team": "$800K (8 FTE)",
+          "sales/marketing": "$200K",
+          "total": "$1.25M"
+        },
+        "gross_margin": "85%"
+      },
+      "year_3": {
+        "users": "20,000 (3,000 Free, 15,000 PRO, 2,000 Enterprise)",
+        "arpu": "$150",
+        "mrr": "$3M",
+        "year_revenue": "$36M",
+        "costs": {
+          "infrastructure": "$400K",
+          "external_apis": "$300K",
+          "team": "$2M (20 FTE)",
+          "sales/marketing": "$1M",
+          "total": "$3.7M"
+        },
+        "gross_margin": "90%"
+      }
+    }
+  },
+  "deliverables": {
+    "milestone_1": {
+      "apis": [
+        "/api/market/tickers (GET)",
+        "/api/market/{symbol} (GET)",
+        "/api/orderbook/{symbol} (GET)",
+        "/api/auth/register (POST)",
+        "/api/auth/login (POST)"
+      ],
+      "dashboards": [
+        "Real-time ticker dashboard (5 major cryptos)",
+        "Orderbook depth visualization",
+        "User dashboard with watchlist"
+      ],
+      "infra_iac": [
+        "Dockerfile for backend/frontend",
+        "docker-compose.yml (PostgreSQL, TimescaleDB, Redis)",
+        "GitHub Actions workflow (lint, test, deploy to staging)",
+        "Terraform configs (AWS VPC, RDS, ElastiCache)"
+      ],
+      "tests": [
+        "Unit tests: API endpoints (Jest, >80% coverage)",
+        "Integration tests: Database CRUD operations",
+        "E2E tests: Real-time ticker update flow (Playwright)"
+      ],
+      "runbooks": [
+        "Setup guide (dev environment, database migration)",
+        "Deployment guide (staging → production)",
+        "Incident response (database connection failure, data sync lag)"
+      ]
+    },
+    "milestone_2": {
+      "apis": [
+        "/api/blockchain/whale-transactions (GET)",
+        "/api/blockchain/mempool (GET)",
+        "/api/cex/flows (GET)",
+        "/api/alerts (GET, POST, DELETE)",
+        "/api/watchlist (GET, POST, DELETE)"
+      ],
+      "dashboards": [
+        "Whale transaction dashboard (real-time table, filters)",
+        "Exchange flow dashboard (inflow/outflow stacked area chart)",
+        "Advanced alert builder (AND/OR logic UI)",
+        "Address detail page (transaction history, risk score)"
+      ],
+      "infra_iac": [
+        "Kafka cluster setup (docker-compose)",
+        "Alchemy RPC client library",
+        "TimescaleDB continuous aggregates (1m, 5m, 1h candlesticks)",
+        "Redis cluster deployment"
+      ],
+      "tests": [
+        "Unit tests: Kafka producers/consumers",
+        "Integration tests: Whale detection accuracy (labeled dataset)",
+        "Performance tests: 5,000 concurrent users, <2s P95 latency"
+      ],
+      "runbooks": [
+        "Whale alert false positive troubleshooting",
+        "CEX flow data reconciliation (vs Glassnode)",
+        "Kafka consumer lag monitoring"
+      ]
+    },
+    "milestone_3": {
+      "apis": [
+        "/api/etf/flows (GET)",
+        "/api/etf/correlation (GET)",
+        "/api/ml/anomalies (GET)",
+        "/api/ml/whale-clusters (GET)",
+        "/api/risk-score/{address} (GET)"
+      ],
+      "dashboards": [
+        "ETF flow tracker (daily inflows/outflows, AUM trend, correlation scatter)",
+        "Institutional wallet monitor (Grayscale, Michael Saylor, holdings)",
+        "Anomaly detection alerts (flagged volume/price spikes)",
+        "Risk scoring dashboard (address heat map)"
+      ],
+      "infra_iac": [
+        "ML pipeline infrastructure (feature store with Feast)",
+        "Model training job (Airflow DAG for weekly retraining)",
+        "ClickHouse cluster deployment (historical analytics)",
+        "S3 Parquet dataset storage (cold storage)"
+      ],
+      "tests": [
+        "ML model evaluation (Isolation Forest: precision >90%, recall >80%)",
+        "Backtesting engine tests (walk-forward on 1-year historical data)",
+        "Data pipeline tests: ETF flow accuracy vs SEC EDGAR"
+      ],
+      "runbooks": [
+        "ML model drift detection and retraining trigger",
+        "ETF SEC filing parser troubleshooting",
+        "Feature store debugging (missing features, stale data)"
+      ]
+    },
+    "milestone_4": {
+      "apis": [
+        "Stripe billing API integration",
+        "GraphQL gateway (query /api/graphql)"
+      ],
+      "dashboards": [
+        "Admin dashboard (user management, usage metrics, revenue)",
+        "Public pricing page with Stripe checkout"
+      ],
+      "infra_iac": [
+        "Multi-region deployment (us-east-1, eu-west-1, ap-southeast-1)",
+        "CloudFront CDN for static assets",
+        "RDS Aurora global database (active-active replication)",
+        "Datadog monitoring and alerting rules"
+      ],
+      "tests": [
+        "Security: OWASP Top 10 penetration testing",
+        "Load test: 10,000 concurrent users (target <2s P95 latency)",
+        "Disaster recovery drill: full backup/restore cycle"
+      ],
+      "runbooks": [
+        "Production incident response playbook",
+        "Database failover procedure (RDS multi-region)",
+        "Backup restoration guide",
+        "User support escalation paths"
+      ]
+    }
+  },
+  "feasibility_check": {
+    "data_legality": "All data sources (Binance WebSocket, Ethereum RPC, SEC EDGAR, CoinGecko) are publicly accessible with proper attribution/licensing. MVP uses only free tiers; no data redistribution concerns.",
+    "required_licenses": "None required for MVP (open data). For scale: Alchemy paid tier (commercial RPC), CoinMetrics (institutional data), Kaiko (professional feed) require vendor agreements.",
+    "team_capability": "3-dev + 1 data engineer + 1 PM team is realistic for MVP (6 months). Dev 1 (full-stack backend/frontend), Dev 2 (DevOps/infra), Dev 3 (frontend/UX), Data Eng (ML/pipelines), PM (product). Equivalent: ~2,000 dev-hours.",
+    "tech_debt": "Low risk. Greenfield project using modern stack (TypeScript, React, Node.js). Only legacy debt from manual data integration (address labels, ETF flows) but manageable.",
+    "go_live_confidence": "HIGH. Real-time ticker MVP proven by existing platforms (TealStreet, MarketMonkey). Whale detection + ETF tracking adds differentiation. ML modules (Phase 3) extend timeline but not critical path. 6-month go-live achievable with disciplined execution.",
+    "critical_path_items": [
+      "Exchange WebSocket integration (Weeks 1-2, blocks ticker feature)",
+      "Database schema design (Week 1, blocks data pipeline)",
+      "Alchemy RPC integration (Weeks 3-4, blocks whale monitoring)",
+      "Frontend real-time updates (Weeks 5-8, blocks user-facing features)"
+    ],
+    "risk_mitigation": {
+      "exchange_api_changes": "Monitor Binance/Coinbase docs; fallback to REST polling",
+      "blockchain_rpc_rate_limits": "Use Alchemy free tier for MVP; upgrade if needed",
+      "data_accuracy_issues": "Implement reconciliation scripts (vs Glassnode, SEC EDGAR sources)",
+      "team_scaling": "Hire contract engineers for Weeks 13-26 if needed"
+    }
+  }
+}
